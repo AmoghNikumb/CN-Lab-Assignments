@@ -1,52 +1,87 @@
-#include<stdio.h>
-#include<stdlib.h>
-#include<string.h>
-#include<unistd.h>
-#include<sys/socket.h>
-#include<netinet/in.h>
-#include<arpa/inet.h>
-#include<time.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+
+struct Packet
+{
+    int frame;
+    int event;
+    float senderTime;
+    float receiverTime;
+};
 
 int main()
 {
-    int sock;
-    struct sockaddr_in sender,receiver;
+    int sock, ack;
+    struct Packet packet;
+    struct sockaddr_in server, client;
+    socklen_t len = sizeof(client);
 
-    receiver.sin_family = AF_INET;
-    receiver.sin_port = htons(9000);
-    receiver.sin_addr.s_addr = INADDR_ANY;
+    // Create UDP socket
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
 
-    sock = socket(AF_INET,SOCK_DGRAM,0);
+    if (sock < 0)
+    {
+        perror("Socket creation failed");
+        return 1;
+    }
 
-    bind(sock,
-         (struct sockaddr *)&receiver,
-         sizeof(receiver));
+    // Configure receiver address
+    server.sin_family = AF_INET;
+    server.sin_port = htons(8080);
+    server.sin_addr.s_addr = INADDR_ANY;
 
-    socklen_t len = sizeof(sender);
+    // Bind socket
+    if (bind(sock, (struct sockaddr *)&server,
+             sizeof(server)) < 0)
+    {
+        perror("Bind failed");
+        close(sock);
+        return 1;
+    }
 
-    int buffer;
-    int tt,tp,size;
+    printf("--- RECEIVER SIDE ---\n");
+    printf("Receiver waiting for frames...\n");
 
-    recvfrom(sock,&size,sizeof(size),0,(struct sockaddr *)&sender,&len);
-    recvfrom(sock,&tt,sizeof(tt),0,(struct sockaddr *)&sender,&len);
-    recvfrom(sock,&tp,sizeof(tp),0,(struct sockaddr *)&sender,&len);
-    
-    time_t start_time = time(NULL);
+    while (1)
+    {
+        int result = recvfrom(sock, &packet, sizeof(packet), 0,
+                              (struct sockaddr *)&client, &len);
 
-    int i=0,ack=1;
-    while(i<size){
-        recvfrom(sock,&buffer,sizeof(buffer),0,(struct sockaddr *)&sender,&len);
-        sleep(tp);
-        printf("t%d: Received Packet %d from transmitter\n",
-               (int)difftime(time(NULL), start_time), buffer);
-        sleep(tt);
-        sendto(sock,&ack,sizeof(ack),0,(struct sockaddr *)&sender,len);
-        printf("t%d: ACK sent for packet %d\n",
-               (int)difftime(time(NULL), start_time), buffer);
-        i++;
+        if (result != sizeof(packet))
+            continue;
+
+        packet.frame = ntohl(packet.frame);
+        packet.event = ntohl(packet.event);
+
+        // Check end of transmission
+        if (packet.frame == -1)
+        {
+            printf("\nTotal Receiver Time: %.2f\n",
+                   packet.receiverTime);
+
+            printf("All frames received successfully.\n");
+            break;
+        }
+
+        printf("\nReceiver Window: [%d]\n", packet.frame);
+
+        printf("At T%d: Frame %d received successfully.\n",
+               packet.event + 1, packet.frame);
+
+        ack = htonl(packet.frame);
+
+        printf("At T%d: ACK %d sent.\n",
+               packet.event + 2, packet.frame);
+
+        // Send ACK to sender
+        sendto(sock, &ack, sizeof(ack), 0,
+               (struct sockaddr *)&client, len);
     }
 
     close(sock);
-
     return 0;
 }

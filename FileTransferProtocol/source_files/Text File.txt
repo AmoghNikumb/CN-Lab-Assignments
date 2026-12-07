@@ -1,0 +1,1 @@
+Hello This is a text file, I used this file to transfer from sender to receiver using file transfer protocols
